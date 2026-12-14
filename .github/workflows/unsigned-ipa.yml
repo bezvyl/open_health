@@ -1,0 +1,89 @@
+name: Unsigned iOS IPA
+
+# Builds the model-free OuraApp for a real iPhone WITHOUT code signing and uploads
+# an unsigned .ipa as an artifact. Install it with AltStore / Sideloadly, which
+# re-sign it with your own (free) Apple ID at install time. No paid Apple Developer
+# account and no local Xcode needed — the build runs on GitHub's macOS runner.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/ios/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/unsigned-ipa.yml'
+
+concurrency:
+  group: unsigned-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ios-ipa-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: ios-ipa-${{ runner.arch }}-
+
+      - name: Install build tools
+        run: |
+          brew install xcodegen
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      - name: Build Rust iOS framework (OuraCore.xcframework)
+        run: bash apps/ios/build-xcframework.sh
+
+      - name: Generate Xcode project (model-free spec)
+        working-directory: apps/ios/OuraApp
+        run: xcodegen generate --spec project-ci.yml
+
+      - name: Archive for device (unsigned)
+        working-directory: apps/ios/OuraApp
+        run: |
+          xcodebuild archive \
+            -project OuraApp.xcodeproj \
+            -scheme OuraApp \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/OuraApp.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            DEVELOPMENT_TEAM="" \
+            PROVISIONING_PROFILE_SPECIFIER=""
+
+      - name: Package unsigned .ipa
+        working-directory: apps/ios/OuraApp
+        run: |
+          APP="build/OuraApp.xcarchive/Products/Applications/OuraApp.app"
+          if [ ! -d "$APP" ]; then
+            echo "::error::app bundle not found at $APP"
+            find build/OuraApp.xcarchive -maxdepth 4 -name '*.app' -print
+            exit 1
+          fi
+          rm -rf build/Payload build/OuraApp.ipa
+          mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -qry OuraApp.ipa Payload)
+          ls -lh build/OuraApp.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OuraApp-unsigned-ipa
+          path: apps/ios/OuraApp/build/OuraApp.ipa
+          if-no-files-found: error
