@@ -25,7 +25,10 @@ permissions:
 
 jobs:
   ipa:
-    runs-on: macos-15
+    # Intel runner: GitHub's macOS arm64 (macos-14/15) runners are often capacity
+    # constrained for free public repos. Rust cross-compiles to iOS aarch64 from an
+    # Intel host fine, and xcodebuild archives a generic iOS device build the same way.
+    runs-on: macos-13
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
