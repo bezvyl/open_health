@@ -25,11 +25,12 @@ permissions:
 
 jobs:
   ipa:
-    # Mainstream arm64 label. GitHub's macOS runners (both arm64 macos-15 and the
-    # older Intel macos-13) are in a capacity crunch (Dec 2026, widely reported); the
-    # Intel label sat queued 2h+ without pickup, so we ride the mainstream label that
-    # GitHub services first and just rerun until a runner is granted.
-    runs-on: macos-15
+    # Intel label. GitHub's macOS runners are in a capacity crunch (Dec 2026, widely
+    # reported): arm64 macos-15 sat queued the full 15 min without ever being granted a
+    # runner across repeated reruns, so we fall back to the Intel macos-13 pool. The
+    # build is a cross-compile to aarch64-apple-ios regardless of host arch, so the
+    # runner's own architecture does not affect the .ipa.
+    runs-on: macos-13
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
