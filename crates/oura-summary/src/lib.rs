@@ -13,6 +13,7 @@
 //! `docs/clients.md`.
 
 pub mod hourly_hr;
+pub mod readiness;
 pub mod research_export;
 pub mod ring_time;
 pub mod sleep_score;
@@ -2497,6 +2498,13 @@ pub fn build_summary(
     // self-inclusion or future-data leakage.
     let mut prior_main_rhr: Vec<(f64, f64)> = Vec::new();
     let mut prior_main_hrv: Vec<(f64, f64)> = Vec::new();
+    // Tonight's inputs for the readiness / rest-need scores: overwritten each iteration
+    // so that after the (oldest-first) loop they hold the most recent night's values.
+    let mut tonight_sleep_score: Option<f64> = None;
+    let mut tonight_hrv_ms: Option<f64> = None;
+    let mut tonight_hrv_z: Option<f64> = None;
+    let mut tonight_rhr: Option<f64> = None;
+    let mut tonight_rhr_z: Option<f64> = None;
     for nt in &nights {
         let hyp = hyps.get(&(nt.start_ds, nt.captured_unix));
         let raw_stages: Vec<i64> = hyp
@@ -2703,6 +2711,20 @@ pub fn build_summary(
         });
         night_json["stages_5min"] = json!(stages_5min);
         night_json["stages_t0_unix"] = json!(stages_t0_unix);
+        // Capture this night's readiness inputs; the loop is oldest-first, so the final
+        // iteration leaves tonight's values behind. z-scores reuse the same causal
+        // baselines the sleep score uses, so they never include tonight itself.
+        tonight_sleep_score = night_json["sleep_score"]["score"].as_f64();
+        tonight_hrv_ms = night_hrv;
+        tonight_hrv_z = match (night_hrv, hrv_baseline) {
+            (Some(v), Some((mean, sd))) if sd > 0.0 => Some((v - mean) / sd),
+            _ => None,
+        };
+        tonight_rhr = night_rhr;
+        tonight_rhr_z = match (night_rhr, rhr_baseline) {
+            (Some(v), Some((mean, sd))) if sd > 0.0 => Some((v - mean) / sd),
+            _ => None,
+        };
         nights_json.push(night_json);
         if is_main_sleep {
             if let Some(lowest) = raw_lowest_hr {
@@ -3116,6 +3138,47 @@ pub fn build_summary(
     clock_diag["undated_reasons"] = json!(undated_reasons_json);
     clock_diag["warnings"] = json!(clock_warnings);
 
+    // Readiness / rest-need: both scored from this night's autonomic signals against the
+    // wearer's own baseline, plus multi-day sleep debt and an HRV-suppression streak.
+    let score_input = {
+        // Skin-temperature deviation from your own recent baseline (median of prior
+        // nights, tonight excluded — a fever must not raise the bar it is judged by).
+        let temp_dev_c = match nightly_biomarkers.split_last() {
+            Some(((_, tonight), history)) => {
+                let prior: Vec<f64> = history.iter().filter_map(|(_, m)| m.skin_temp).collect();
+                match (tonight.skin_temp, median_of(&prior)) {
+                    (Some(t), Some(m)) if prior.len() >= symptoms::MIN_BASELINE_NIGHTS => Some(t - m),
+                    _ => None,
+                }
+            }
+            None => None,
+        };
+        // Consecutive most-recent nights running HRV at least 10% below the personal
+        // baseline — a run, not a single dip, is the overreaching signal.
+        let strained_nights = hrv_stat.2.map(|baseline| {
+            let threshold = readiness::STRAINED_HRV_FRACTION * baseline;
+            let mut count = 0u32;
+            for v in hrv_by_night.iter().rev() {
+                match v {
+                    Some(h) if *h <= threshold => count += 1,
+                    _ => break,
+                }
+            }
+            count
+        });
+        readiness::ScoreInput {
+            sleep_score: tonight_sleep_score,
+            hrv_ms: tonight_hrv_ms,
+            hrv_z: tonight_hrv_z,
+            rhr: tonight_rhr,
+            rhr_z: tonight_rhr_z,
+            temp_dev_c,
+            sleep_debt_min: sleep_debt["debt_min"].as_f64(),
+            strained_nights,
+        }
+    };
+    let scores = readiness::build_scores(&score_input);
+
     Ok(json!({
         "generated_at": now,
         "tz": tz,
@@ -3129,6 +3192,9 @@ pub fn build_summary(
         // eats, judged against the wearer's own baseline. Same JSON shape as
         // IllnessResult so one card renders either source.
         "symptoms": symptoms,
+        // Readiness (0–100, higher = more recovered) and rest-need (0–100, higher =
+        // back off), both from published physiology against the wearer's own baseline.
+        "scores": scores,
         "illness": illness,
         "cardio": cva,
         "fitness": { "vo2max": (vo2max * 10.0).round() / 10.0 },

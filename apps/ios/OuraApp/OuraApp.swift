@@ -1088,6 +1088,23 @@ struct RootView: View {
                                       onActivity: { report = ReportSel(day: day, sleep: false) })
                         }
 
+                        // readiness — this morning's recovery and how much to back off,
+                        // both from published physiology against your own baseline.
+                        if let scores = s.scores, scores.readiness != nil || scores.rest_need != nil {
+                            ObsRule()
+                            ObsTag("readiness", icon: "bolt.heart.fill")
+                            if let r = scores.readiness {
+                                ScoreCard(title: "readiness",
+                                          subtitle: "how recovered you are today",
+                                          score: r, higherIsBetter: true)
+                            }
+                            if let n = scores.rest_need {
+                                ScoreCard(title: "need to rest",
+                                          subtitle: "how much to back off",
+                                          score: n, higherIsBetter: false)
+                            }
+                        }
+
                         // vitals
                         ObsRule()
                         ObsTag("vitals", icon: "waveform.path.ecg")

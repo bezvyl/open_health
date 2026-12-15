@@ -138,6 +138,18 @@ which is why Oura's own app has no per-night HRV trend either.
 
 ## Known gaps
 
+### iOS-only, not yet on web or Android
+
+- **Readiness & rest-need scores** (`crates/oura-summary/src/readiness.rs`, top-level
+  `scores` block in `build_summary`). The shared brain computes them for every client,
+  but only iOS renders them so far: `Scores` in `Models.swift` and `ScoreCard` on the
+  home screen (`OuraApp.swift`), reusing the sleep score's component breakdown. **To
+  close this gap**: render `summary.scores.{readiness,rest_need}` in `dashboard/web/app.js`
+  and in `apps/android/app/.../ui/RootScreen.kt` (both already receive the field in the
+  JSON). Both scores share the sleep-score JSON shape, so the existing score-card UI in
+  each client is the natural thing to reuse; rest-need wants the inverted colour ramp
+  (high = back off).
+
 ### Web-only, not on the native clients
 
 - **Advanced & debugging**: on-ring feature toggles (`/api/feature`) and the per-type

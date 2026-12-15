@@ -107,6 +107,13 @@ struct SleepScoreComponent: Codable, Identifiable {
         case "awakenings": return "awakenings"
         case "architecture": return "stage balance"
         case "physiology": return "heart & HRV"
+        // readiness / rest-need components
+        case "sleep": return "last night's sleep"
+        case "sleep_debt": return "sleep debt"
+        case "hrv": return "HRV vs baseline"
+        case "rhr": return "resting HR vs baseline"
+        case "temp": return "skin temperature"
+        case "hrv_suppression": return "HRV suppression streak"
         default: return key
         }
     }
@@ -122,6 +129,14 @@ struct SleepScore: Codable {
     var score: Double
     var components: [SleepScoreComponent] = []
     var basis: String?
+}
+
+/// Readiness (higher = more recovered) and rest-need (higher = back off), both from
+/// published physiology against your own baseline. Same component shape as the sleep
+/// score. See `oura-summary/src/readiness.rs`. Either may be null on a sparse history.
+struct Scores: Codable {
+    var readiness: SleepScore?
+    var rest_need: SleepScore?
 }
 
 /// Minimal JSON value, so a component's `detail` can be carried through and read
@@ -305,6 +320,7 @@ struct Summary: Codable {
     var cardio: Cardio?
     var fitness: Fitness?
     var sleepDebt: SleepDebtSummary?
+    var scores: Scores?                   // readiness / rest-need from the shared core
     var illness: IllnessResult?           // on-device only (torch Symptom Radar; not in the JSON)
     /// Model-free Symptom Radar from the shared core — same biomarkers, same shape,
     /// judged against your own baseline. Used when the torch model is not present.
@@ -317,7 +333,7 @@ struct Summary: Codable {
     enum CodingKeys: String, CodingKey {
         case analysis_digest, analysis_version
         case digest, device, nights, clock, vitals, activity_profile, activity_daily, profile, cardio, fitness, error
-        case symptoms
+        case symptoms, scores
         case sleepDebt = "sleep_debt"
     }
     init() {}
@@ -340,6 +356,7 @@ struct Summary: Codable {
         cardio = try? c.decodeIfPresent(Cardio.self, forKey: .cardio)
         fitness = try? c.decodeIfPresent(Fitness.self, forKey: .fitness)
         sleepDebt = try? c.decodeIfPresent(SleepDebtSummary.self, forKey: .sleepDebt)
+        scores = try? c.decodeIfPresent(Scores.self, forKey: .scores)
         symptoms = try? c.decodeIfPresent(IllnessResult.self, forKey: .symptoms)
         error = try? c.decodeIfPresent(String.self, forKey: .error)
     }

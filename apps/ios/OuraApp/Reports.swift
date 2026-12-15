@@ -1139,6 +1139,79 @@ struct SleepScoreCard: View {
     }
 }
 
+/// Readiness or rest-need, with the same openable component breakdown as the sleep
+/// score. `higherIsBetter` flips the colour (a high rest-need is a red flag, a high
+/// readiness is green) without changing the layout. See `oura-summary/src/readiness.rs`.
+struct ScoreCard: View {
+    let title: String
+    let subtitle: String
+    let score: SleepScore
+    var higherIsBetter: Bool = true
+    @State private var expanded = false
+
+    private var tint: Color {
+        // Fold a "bad is high" score so the same thresholds pick the colour either way.
+        let good = higherIsBetter ? score.score : 100 - score.score
+        switch good {
+        case 70...: return Obs.good
+        case 45..<70: return Obs.chart
+        default: return Obs.bad
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(Int(score.score))")
+                    .font(Obs.mono(38, .medium)).foregroundStyle(tint).monospacedDigit()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Obs.mono(12, .medium)).foregroundStyle(Obs.ink)
+                    Text(subtitle).font(Obs.mono(9)).foregroundStyle(Obs.muted)
+                }
+                Spacer()
+                Text("/ 100").font(Obs.mono(12)).foregroundStyle(Obs.ink2)
+            }
+
+            ForEach(score.components) { component in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack {
+                        Text(component.label).font(Obs.mono(11)).foregroundStyle(Obs.ink2)
+                        Spacer()
+                        Text("\(Int(component.score))")
+                            .font(Obs.mono(11, .medium)).foregroundStyle(Obs.ink).monospacedDigit()
+                    }
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(Obs.rule).frame(height: 3)
+                            Rectangle()
+                                .fill(Obs.chart.opacity(0.35 + 0.65 * min(1, component.weight * 3)))
+                                .frame(width: geo.size.width * component.score / 100, height: 3)
+                        }
+                    }
+                    .frame(height: 3)
+                    if expanded, let source = component.source {
+                        Text(source).font(Obs.mono(9)).foregroundStyle(Obs.muted)
+                    }
+                }
+            }
+
+            HStack {
+                Button { expanded.toggle() } label: {
+                    Text(expanded ? "hide sources" : "show sources")
+                        .font(Obs.mono(10)).foregroundStyle(Obs.ink2)
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                if expanded {
+                    Text(score.basis ?? "").font(Obs.mono(9)).foregroundStyle(Obs.muted)
+                        .multilineTextAlignment(.trailing)
+                }
+            }
+        }
+        .obsCard()
+    }
+}
+
 struct IllnessCard: View {
     let illness: IllnessResult
     @State private var showDetails = false
