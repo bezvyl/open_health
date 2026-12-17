@@ -25,12 +25,13 @@ permissions:
 
 jobs:
   ipa:
-    # Intel label. GitHub's macOS runners are in a capacity crunch (Dec 2026, widely
-    # reported): arm64 macos-15 sat queued the full 15 min without ever being granted a
-    # runner across repeated reruns, so we fall back to the Intel macos-13 pool. The
-    # build is a cross-compile to aarch64-apple-ios regardless of host arch, so the
-    # runner's own architecture does not affect the .ipa.
-    runs-on: macos-13
+    # GitHub's macOS runners were in a capacity crunch (Dec 2026). We briefly fell back
+    # to the Intel macos-13 pool, but that pool turned out even more starved (a run sat
+    # queued the full 24h and was auto-cancelled), whereas macos-15 is the only runner
+    # that ever produced a successful .ipa here (run 49403081856). So we're back on
+    # macos-15. The build cross-compiles to aarch64-apple-ios regardless of host arch,
+    # so the runner's own architecture does not affect the .ipa.
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
